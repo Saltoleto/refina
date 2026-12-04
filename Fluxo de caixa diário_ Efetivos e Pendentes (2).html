@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Fluxo de caixa diário: Efetivos e Pendentes</title>
+<style>
+:root{--bg:#fafaf8;--card:#fff;--fg:#1a1a1a;--mut:#666;--line:#e3e3df;--code:#f1f1ee;--in:#257de0;--out:#f47230;--ok:#0a7a1f;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#191919;--card:#1f1f1f;--fg:#efefef;--mut:#9c9c9c;--line:#303030;--code:#262626;--in:#338ced;--out:#e76624;--ok:#0aac23;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#191919;--card:#1f1f1f;--fg:#efefef;--mut:#9c9c9c;--line:#303030;--code:#262626;--in:#338ced;--out:#e76624;--ok:#0aac23;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:860px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:24px;margin:0 0 4px;font-weight:600}
+h2{font-size:19px;margin:36px 0 12px;font-weight:600}
+h3{font-size:15px;margin:14px 0 6px;font-weight:600}
+p{margin:0 0 10px}
+.mut{color:var(--mut);font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:0 0 12px}
+.row{display:flex;align-items:center;gap:8px}
+button{font:inherit;color:var(--fg);background:transparent;border:1px solid var(--line);border-radius:8px;min-height:44px;min-width:44px;padding:0 14px;cursor:pointer}
+button:hover{background:var(--code)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:12px 0}
+.tile{background:var(--code);border-radius:8px;padding:10px 12px}
+.tile b{display:block;font-size:17px;font-weight:600}
+.lg{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mut);margin:0 0 8px}
+.lg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
+.cv{position:relative;height:270px}
+pre{background:var(--code);border-radius:8px;padding:12px;overflow-x:auto;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;margin:0 0 12px}
+code{font:13px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--code);padding:1px 5px;border-radius:4px}
+pre code{padding:0;background:none}
+.tw{overflow-x:auto;margin:0 0 12px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mut);font-weight:500;white-space:nowrap}
+.q{display:grid;grid-template-columns:30px 1fr;gap:10px}
+.n{width:26px;height:26px;border-radius:50%;background:var(--code);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600}
+.sg{font-size:14px;color:var(--mut);margin:6px 0 0}
+.sg b{color:var(--ok);font-weight:600}
+.tag{font-size:12px;background:var(--code);border-radius:6px;padding:1px 7px;color:var(--mut);white-space:nowrap}
+</style>
+</head>
+<body>
+<main>
+<h1>Fluxo de caixa diário</h1>
+<p class="mut">Entradas e saídas por dia, consolidadas por agrupamento de contas correntes. Dois endpoints, um em cada aplicação: Efetivos (passado) e Pendentes (futuro).</p>
+
+<h2>1. Contrato comum</h2>
+<p>As duas aplicações expõem o mesmo formato de resposta, o que permite ao front usar um único tipo e um único componente de gráfico.</p>
+<h3>Resposta 200</h3>
+<pre><code>{
+  "agrupamentoId": "AGR-123456",
+  "periodo": { "dataInicio": "2026-11-01", "dataFim": "2026-11-07", "quantidadeDias": 7 },
+  "moeda": "BRL",
+  "quantidadeContas": 3,
+  "totalPeriodo": { "entradas": 152340.50, "saidas": 98210.75, "saldoLiquido": 54129.75 },
+  "data": [
+    { "dia": "2026-11-01", "entradas": 12000.00, "saidas": 8500.25, "saldoLiquido": 3499.75 },
+    { "dia": "2026-11-02", "entradas": 0.00, "saidas": 0.00, "saldoLiquido": 0.00 }
+  ]
+}</code></pre>
+<div class="tw"><table>
+<tr><th>Campo</th><th>Descrição</th></tr>
+<tr><td><code>data[]</code></td><td>Lista exigida pelo gateway, em campo de primeiro nível. Um item por dia do intervalo, mesmo sem movimento (zeros), em ordem crescente. <code>data.length == quantidadeDias</code>.</td></tr>
+<tr><td><code>data[].dia</code></td><td>Data do item em <code>yyyy-MM-dd</code>, sem hora. Chamado <code>dia</code> para não repetir o nome da lista.</td></tr>
+<tr><td><code>entradas</code> / <code>saidas</code></td><td>Soma de créditos / débitos do dia em todas as contas do agrupamento. Sempre positivos.</td></tr>
+<tr><td><code>saldoLiquido</code></td><td><code>entradas − saidas</code>. Pode ser negativo.</td></tr>
+<tr><td><code>quantidadeContas</code></td><td>Informativo; não altera o tamanho da resposta.</td></tr>
+<tr><td><code>totalPeriodo</code></td><td>Soma de todo o intervalo.</td></tr>
+</table></div>
+<h3>Regras comuns</h3>
+<p class="mut">A lista fica em <code>data</code>, exigência do gateway, e os demais campos são irmãos dela. Sem paginação (no máximo 60 itens). <code>dataInicio</code> e <code>dataFim</code> em <code>yyyy-MM-dd</code>, obrigatórias, <code>dataInicio ≤ dataFim</code>, intervalo máximo de 60 dias contando os dois extremos. A navegação de 7 em 7 dias é do front. Agrupamento sem contas ou sem movimento retorna 200 com zeros.</p>
+<h3>Dias sem movimento</h3>
+<p class="mut">Todo dia do intervalo vem em <code>data</code>, com ou sem lançamento. O preenchimento é feito pelo back, e o front não precisa completar lacunas. Exemplo de 15 dias em Efetivos, com lançamentos apenas nos últimos 4:</p>
+<pre><code>GET .../efetivos/diario?dataInicio=2026-11-19&amp;dataFim=2026-12-03
+
+{
+  "periodo": { "dataInicio": "2026-11-19", "dataFim": "2026-12-03", "quantidadeDias": 15 },
+  "totalPeriodo": { "entradas": 29350.50, "saidas": 20780.75, "saldoLiquido": 8569.75 },
+  "data": [
+    { "dia": "2026-11-19", "entradas": 0.00, "saidas": 0.00, "saldoLiquido": 0.00 },
+    ... mais 10 dias zerados, até 2026-11-29 ...
+    { "dia": "2026-11-30", "entradas": 12000.00, "saidas": 8500.25, "saldoLiquido": 3499.75 },
+    { "dia": "2026-12-01", "entradas": 5400.00, "saidas": 7200.10, "saldoLiquido": -1800.10 },
+    { "dia": "2026-12-02", "entradas": 9800.50, "saidas": 3100.00, "saldoLiquido": 6700.50 },
+    { "dia": "2026-12-03", "entradas": 2150.00, "saidas": 1980.40, "saldoLiquido": 169.60 }
+  ]
+}</code></pre>
+<div class="tw"><table>
+<tr><td>Tamanho da lista</td><td><code>data.length</code> é sempre igual a <code>quantidadeDias</code> (15 no exemplo).</td></tr>
+<tr><td>Dia sem lançamento</td><td><code>entradas</code>, <code>saidas</code> e <code>saldoLiquido</code> iguais a <code>0.00</code>, sempre com duas casas decimais.</td></tr>
+<tr><td>Total do período</td><td><code>totalPeriodo</code> é a soma dos itens da lista, incluindo os dias zerados.</td></tr>
+<tr><td>Direção do intervalo</td><td><code>dataInicio</code> é sempre menor ou igual a <code>dataFim</code>. Em Efetivos, 15 dias terminam em hoje (<code>hoje − 14</code> até <code>hoje</code>). Em Pendentes, começam em hoje (<code>hoje</code> até <code>hoje + 14</code>).</td></tr>
+<tr><td>Agrupamento sem lançamentos</td><td>Resposta 200 com todos os dias zerados.</td></tr>
+</table></div>
+<h3>Erros</h3>
+<pre><code>400  { "codigo": "PARAMETROS_INVALIDOS", "mensagem": "O intervalo máximo permitido é de 60 dias.",
+       "detalhes": [ { "campo": "dataFim", "motivo": "INTERVALO_EXCEDE_LIMITE", "limiteDias": 60 } ] }
+404  { "codigo": "AGRUPAMENTO_NAO_ENCONTRADO", "mensagem": "Agrupamento não encontrado." }</code></pre>
+<p class="mut">Motivos comuns no 400: <code>DATA_INICIO_MAIOR_QUE_FIM</code>, <code>INTERVALO_EXCEDE_LIMITE</code>, <code>DATA_OBRIGATORIA</code>, <code>FORMATO_DATA_INVALIDO</code>.</p>
+
+<h2>2. Aplicação Efetivos</h2>
+<pre><code>GET /v1/agrupamentos/{agrupamentoId}/contas-correntes/fluxo-caixa/efetivos/diario
+    ?dataInicio=2026-10-04&amp;dataFim=2026-12-02</code></pre>
+<div class="tw"><table>
+<tr><th>Regra própria</th><th>Detalhe</th></tr>
+<tr><td>Datas permitidas</td><td>Passadas, até hoje. <code>dataFim</code> não pode ser futura: <code>DATA_FIM_FUTURA</code>.</td></tr>
+<tr><td>Natureza do dado</td><td>Histórico, estável. Só o dia de hoje ainda se move.</td></tr>
+<tr><td>Dia de hoje</td><td>Regra na pergunta 1. Se entrar, o último dia é parcial.</td></tr>
+</table></div>
+<div class="card" id="ce"></div>
+
+<h2>3. Aplicação Pendentes</h2>
+<pre><code>GET /v1/agrupamentos/{agrupamentoId}/contas-correntes/fluxo-caixa/pendentes/diario
+    ?dataInicio=2026-12-04&amp;dataFim=2027-02-01</code></pre>
+<div class="tw"><table>
+<tr><th>Regra própria</th><th>Detalhe</th></tr>
+<tr><td>Datas permitidas</td><td>Futuras, a partir de hoje. <code>dataInicio</code> não pode ser passada: <code>DATA_INICIO_PASSADA</code>.</td></tr>
+<tr><td>Natureza do dado</td><td>Previsão. Pode ser efetivado, alterado ou cancelado a qualquer momento.</td></tr>
+<tr><td>Dia de hoje</td><td>Regra na pergunta 1. Um lançamento nunca aparece nos dois endpoints ao mesmo tempo.</td></tr>
+<tr><td>Limite de 60 dias</td><td>Igual ao de Efetivos (pergunta 8).</td></tr>
+</table></div>
+<div class="card" id="cp"></div>
+
+<h2>4. Perguntas para definir as regras</h2>
+<p class="mut">Cada resposta fecha uma regra de negócio ou de contrato antes da implementação. A sugestão é o padrão adotado se não houver objeção.</p>
+<div id="qs"></div>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script>
+const G=[
+["Para o negócio",[
+["O dia de hoje é Efetivo ou Pendente?","Define o limite de datas das duas aplicações (<code>DATA_FIM_FUTURA</code> e <code>DATA_INICIO_PASSADA</code>) e evita contar o mesmo valor duas vezes.","Hoje entra nos dois conforme a situação do lançamento: efetivado vai para Efetivos (dia parcial), o restante fica em Pendentes."],
+["O que acontece com um Pendente cuja data passou sem ser efetivado?","Pendentes só aceita datas futuras e Efetivos só o que foi efetivado. Sem regra, esse valor some dos dois gráficos.","Definir uma situação própria (vencido), fora das duas respostas, até haver decisão."],
+["Como entram os estornos?","Um estorno de débito pode aumentar as entradas ou abater a saída original, e isso muda os totais do dia.","Tratar pelo tipo do registro (crédito ou débito), no dia do estorno, sem abater o lançamento original."],
+["Transferências entre contas do mesmo agrupamento entram?","Geram um débito e um crédito que se anulam no saldo, mas inflam entradas e saídas.","Excluir quando houver marcação que as identifique; senão manter e documentar."],
+["Qual data define o dia de um lançamento?","A data de lançamento, a de efetivação e a contábil podem cair em dias diferentes.","Data de efetivação em Efetivos e data prevista em Pendentes."],
+["Quais contas do agrupamento entram?","Contas encerradas, bloqueadas ou inativas podem ter movimento no período.","Todas as contas que tiveram movimento no período, mesmo as encerradas depois."],
+["Quem pode consultar um agrupamento e o que acontece sem permissão?","O contrato só prevê 400 e 404. Sem acesso, precisa de 403 ou de um 404 que não revele a existência do agrupamento.","404 para agrupamento inexistente ou sem acesso, para não expor a existência."],
+["Pendentes tem o mesmo limite de 60 dias? Há limite de distância no futuro ou de histórico no passado?","Define as validações de <code>dataInicio</code> e <code>dataFim</code> em cada aplicação.","60 dias nos dois, sem limite de distância."]
+]],
+["Para o time de front",[
+["Passado e futuro ficam no mesmo gráfico? Como é a janela que cruza hoje?","Exige duas chamadas, uma por aplicação. Uma janela com 3 dias passados e 4 futuros vira dois intervalos parciais, e 60 dias não são múltiplo de 7, então a janela mais distante fica com 4 dias.","Mesmo gráfico, com barras sólidas para Efetivos e tracejadas para Pendentes; aceitar janelas parciais nas pontas."],
+["Qual fuso define “hoje”?","Os dois backs rejeitam datas do lado errado de hoje. Data do dispositivo em outro fuso gera 400 intermitente.","Front envia a data de America/Sao_Paulo; os dois backs validam no mesmo fuso."],
+["Valor monetário como número ou como string?","Número decimal pode perder precisão em JavaScript se o front somar valores no cliente.","Manter número; trocar para string se o front somar no cliente."]
+]]
+];
+let n=0;
+document.getElementById('qs').innerHTML=G.map(g=>'<h3>'+g[0]+'</h3>'+g[1].map(q=>{n++;return '<div class="card q"><div class="n">'+n+'</div><div><h3 style="margin:0 0 4px">'+q[0]+'</h3><p class="mut" style="margin:0">'+q[1]+'</p><p class="sg"><b>Sugestão:</b> '+q[2]+'</p></div></div>'}).join('')).join('');
+
+const brl=v=>(v<0?'-':'')+'R$ '+Math.abs(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const fmt=d=>String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0');
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const N=60,T=7,W=Math.ceil(N/T),renders=[];
+function mk(host,titulo,start,fromEnd,dash,nota,ph){
+  const dias=[];
+  for(let i=0;i<N;i++){const d=new Date(start.getTime());d.setDate(start.getDate()+i);const b=20000+9000*Math.sin(i/3.1+ph);dias.push({d,e:Math.max(Math.round(b+6000*Math.cos(i*1.7)),0),s:Math.max(Math.round(b*.85+7000*Math.sin(i*2.3+1)),0)})}
+  const sw=c=>'<i style="background:var('+c+');'+(dash?'opacity:.6;border:1px dashed var('+c+')':'')+'"></i>';
+  host.innerHTML='<h3 style="margin:0 0 8px">'+titulo+'</h3><div class="row"><button class="pv" aria-label="Janela anterior">‹</button><div style="flex:1;text-align:center"><div class="per" style="font-weight:600"></div><div class="pos mut"></div></div><button class="nx" aria-label="Próxima janela">›</button><button class="pl">▶ Reproduzir</button></div><div class="tiles"><div class="tile"><span class="mut">Entradas</span><b class="tI"></b></div><div class="tile"><span class="mut">Saídas</span><b class="tO"></b></div><div class="tile"><span class="mut">Saldo líquido</span><b class="tS"></b></div></div><div class="lg"><span>'+sw('--in')+'Entradas</span><span>'+sw('--out')+'Saídas</span></div><div class="cv"><canvas role="img" aria-label="Barras de entradas e saídas por dia, janela de 7 dias, '+titulo+'">Entradas e saídas diárias da janela selecionada.</canvas></div><p class="mut" style="margin:10px 0 0">'+nota+'</p>';
+  const $=s=>host.querySelector(s);
+  const ch=new Chart($('canvas'),{type:'bar',data:{labels:[],datasets:[{label:'Entradas',data:[],borderRadius:4,maxBarThickness:20},{label:'Saídas',data:[],borderRadius:4,maxBarThickness:20}]},options:{responsive:true,maintainAspectRatio:false,animation:{duration:700,easing:'easeOutQuart'},plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>c.dataset.label+': '+brl(c.parsed.y)}}},scales:{x:{grid:{display:false},ticks:{autoSkip:false}},y:{beginAtZero:true,ticks:{callback:v=>'R$ '+Math.round(v/1000)+' mil'}}}}});
+  let c=fromEnd?W-1:0,timer=null;
+  function bounds(){if(fromEnd){const e=N-(W-1-c)*T;return[Math.max(e-T,0),e]}const s=c*T;return[s,Math.min(s+T,N)]}
+  function render(){
+    const sc=ch.options.scales;sc.x.ticks.color=sc.y.ticks.color=css('--mut');sc.y.grid.color=css('--line');
+    ch.data.datasets.forEach((ds,k)=>{const col=css(k?'--out':'--in');ds.backgroundColor=dash?col+'99':col;ds.borderColor=col;ds.borderWidth=dash?1.5:0;ds.borderDash=[4,3]});
+    const[a,b]=bounds(),w=dias.slice(a,b);
+    ch.data.labels=w.map(x=>fmt(x.d));ch.data.datasets[0].data=w.map(x=>x.e);ch.data.datasets[1].data=w.map(x=>x.s);ch.update();
+    const e=w.reduce((s,x)=>s+x.e,0),s=w.reduce((t,x)=>t+x.s,0);
+    $('.per').textContent=fmt(w[0].d)+' a '+fmt(w[w.length-1].d);
+    $('.pos').textContent=w.length+' dias · janela '+(c+1)+' de '+W;
+    $('.tI').textContent=brl(e);$('.tO').textContent=brl(s);$('.tS').textContent=brl(e-s);
+    $('.pv').style.opacity=c<=0?.4:1;$('.nx').style.opacity=c>=W-1?.4:1}
+  function stop(){clearInterval(timer);timer=null;$('.pl').textContent='▶ Reproduzir'}
+  $('.pv').onclick=()=>{stop();if(c>0){c--;render()}};
+  $('.nx').onclick=()=>{stop();if(c<W-1){c++;render()}};
+  $('.pl').onclick=()=>{if(timer){stop();return}c=0;render();$('.pl').textContent='❚❚ Pausar';timer=setInterval(()=>{if(c<W-1){c++;render()}else stop()},1800)};
+  renders.push(render);render();
+}
+mk(document.getElementById('ce'),'Efetivos: 04/10 a 02/12',new Date(2026,9,4),true,false,'Dados simulados. Janelas ancoradas no fim: a mais recente abre primeiro e a navegação volta no tempo.',0);
+mk(document.getElementById('cp'),'Pendentes: 04/12 a 01/02',new Date(2026,11,4),false,true,'Dados simulados. Janelas ancoradas no início: a mais próxima de hoje abre primeiro e a navegação avança. Barras tracejadas indicam previsão.',2);
+const all=()=>renders.forEach(r=>r());
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',all);
+new MutationObserver(all).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+</script>
+</body>
+</html>
